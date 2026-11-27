@@ -1,0 +1,1 @@
+{"dependencies":{"genlayer-js":"^2.1.0","viem":"^2.58.7"},"description":"ArgueJury — an Internet Court jury for argue.fun debate outcomes, judged on GenLayer","name":"genlayer-argue-jury","private":true,"scripts":{"demo":"node cli.mjs demo","verdict":"node cli.mjs verdict"},"type":"module","version":"1.0.0"}
