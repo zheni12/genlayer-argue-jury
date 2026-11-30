@@ -3,7 +3,8 @@
 A GenLayer Intelligent Contract that judges claims about the outcome of
 debates on [argue.fun](https://www.argue.fun), built for the
 **Internet Court: Partner Demo Lab** mission (GenLayer Builders Working
-Group) and submitted as a **Projects** contribution.
+Group) and submitted as a **Projects** contribution (v1) and a
+**Milestones** contribution (v2, this file).
 
 **Partner: argue.fun** — a platform where debates are resolved by a
 multi-LLM jury via GenLayer. Each debate has a stable public page
@@ -28,7 +29,89 @@ reach consensus, so — like a price band — the verdict is coarse-grained:
 one word (`SUPPORTED` / `REFUTED` / `INCONCLUSIVE`) mapped to a small
 integer code. Validators must agree on the code, not on the wording.
 
+## v2 "AppealsCourt" — what is NEW (Milestone, type 47)
+
+v1 judged each claim once and forgot it: counters only, no per-record
+trail, no way to challenge a verdict — a wrong verdict stayed wrong
+forever. v2 adds a **two-stage appeal layer** on top of the same
+adjudication primitive:
+
+1. **On-chain record trail.** Every record is stored in a TreeMap
+   (`records`, id → `"verdict,appeals,final"`) so a verdict can be
+   addressed and challenged after the fact. v1 kept no per-record
+   state at all.
+2. **`appeal(record_id, claim, evidence_url, grounds)`** — anyone can
+   appeal any record. An appeals jury re-reads the debate page, the
+   original claim, the verdict under appeal, and the appellant's
+   grounds, then rules with exactly one word: `UPHOLD` (verdict
+   stands), `OVERTURN_SUPPORTED`, or `OVERTURN_REFUTED`. One word
+   carries the fresh verdict when the original was INCONCLUSIVE.
+   Consensus is `strict_eq` on the appeal word — the same primitive as
+   v1. A failed appeal changes nothing; an overturn flips only the
+   FINAL verdict. The ORIGINAL verdict is never rewritten.
+3. **New views:** `get_record(id)` (`"verdict,appeals,final"`),
+   `get_final_verdict(id)`, `get_appeal_count(id)`,
+   `get_overturned_count()`.
+4. **Public read-only dashboard** (`index.html` + `app.js`): live
+   verdict, counters, overturned count, full record history. v1 was
+   CLI-only.
+
+How AppealsCourt differs from PanelJury (MemoryJury W2, a different
+project): PanelJury is a PARALLEL panel — 3 roles vote at once inside
+ONE call and the majority wins. AppealsCourt is SEQUENTIAL review with
+a DIFFERENT evidential question ("was the first verdict right?") asked
+in a LATER transaction, by a jury that sees the first verdict and the
+appellant's grounds. A panel reduces single-call variance; an appeal
+corrects a verdict after new scrutiny (including corrected evidence).
+
+Full design, delta table and deploy notes: `DESIGN-v2.md`.
+
 ## Live deployment (Studionet, chain 61999)
+
+### v2 AppealsCourt (this milestone)
+
+| Item | Value |
+|---|---|
+| Contract | `0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a` |
+| Deploy tx | `0x95fb725fd8e742328bfb911e98d555c8fc4a8559a299bf8c4878b27c0de37621` (SUCCESS, 53,5s) |
+| Adjudicate tx (record 2) | `0x810232fd02ba9c98ebc84639b571a292ae98b4c5d27b3da758c870a243031372` (SUCCESS, 58,0s) |
+| Appeal tx (record 2, UPHOLD) | `0x761017834991d538dfae548bf3f9c4a258327b157f8fa32c9042c38309d3a0ec` (SUCCESS, 34,3s) |
+| Adjudicate tx (record 3) | `0xc8ce64212ee2223f4d2d05a7f650eb535c89e79fd6de9e02edab589430015c11` (SUCCESS, 61,4s) |
+| Appeal tx (record 3, OVERTURN) | `0x3fab404a2e42e654d9692000edbde28c4a797445f6720ad882cb5605271801d6` (SUCCESS, 34,7s) |
+| Explorer | https://explorer-studio.genlayer.com/address/0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a |
+| Studio | https://studio.genlayer.com/?import-contract=0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a |
+| Deployer (W1 "pulu") | `0x0F3BFB89038900ad0d94EAa5085664A5D0cB90fA` |
+
+### Verified live verdicts (v2)
+
+Debate baru (bukan ZachXBT): "DAOs should protect a proposal
+withdrawal window before opening binding votes."
+`https://www.argue.fun/debate/0x22F5B02BFC1D54D8DB5F68FeC9eDab3E03416241`
+(finalized 29 Nov 2026, winning_side 2 = "Open binding votes
+immediately"; API publik argue.fun, `GET /api/debates`).
+
+| # | What happened | Verdict | Tx |
+|---|---|---|---|
+| 1 | Constructor judges the default record (ZachXBT "Yes" side won — same as v1, trace preserved) | **SUPPORTED (1)** | deploy tx above |
+| 2 | Adjudicate: DAO debate was won by the "Open binding votes immediately" side | **SUPPORTED (1)** | `0x810232fd02ba9c98ebc84639b571a292ae98b4c5d27b3da758c870a243031372` |
+| 2 | Appeal (grounds: side 1's pool was 10,000 vs side 2's 700 — re-check which side the page declares winner) | **UPHOLD** — final stays SUPPORTED | `0x761017834991d538dfae548bf3f9c4a258327b157f8fa32c9042c38309d3a0ec` |
+| 3 | Adjudicate (STAGED, disclosed): same DAO claim, but the WRONG evidence page (the ZachXBT debate) | **REFUTED (2)** — correct: that page says nothing about DAO withdrawal windows | `0xc8ce64212ee2223f4d2d05a7f650eb535c89e79fd6de9e02edab589430015c11` |
+| 3 | Appeal (grounds: wrong page cited; re-judge against the correct page) | **OVERTURN_SUPPORTED** — final SUPPORTED, original REFUTED kept on record | `0x3fab404a2e42e654d9692000edbde28c4a797445f6720ad882cb5605271801d6` |
+
+State after the appeals: `get_record_count() = 3`,
+`get_supported_count() = 2`, `get_refuted_count() = 1`,
+`get_last_verdict() = 1` (SUPPORTED), `is_supported() = true`,
+`get_overturned_count() = 1`,
+`get_record("1") = "1,0,1"`, `get_record("2") = "1,1,1"`,
+`get_record("3") = "2,1,1"` (format `"verdict,appeals,final"`).
+The UPHOLD and the OVERTURN are both honest jury outcomes: the
+pool-imbalance objection did not survive re-reading the page, and the
+wrong-page verdict was corrected once the right page was supplied.
+No verdict was manufactured — the staged input (record 3's wrong
+evidence URL) is disclosed here, in the video, and in the submission
+packet, exactly like v1's staged false-claim demo.
+
+### v1 (accepted, submission b507e45f — frozen)
 
 | Item | Value |
 |---|---|
@@ -39,9 +122,7 @@ integer code. Validators must agree on the code, not on the wording.
 | Studio | https://studio.genlayer.com/?import-contract=0x4bf0c9dD7627F7BF3bb5A9D0feB513aDF20D3D7D |
 | Deployer (W1 "pulu") | `0x0F3BFB89038900ad0d94EAa5085664A5D0cB90fA` |
 
-### Verified live verdicts
-
-Both records use the same evidence page:
+Both v1 records use the same evidence page:
 `https://www.argue.fun/debate/0x334d1f649815038a103d8b4db948d10ce22c38dc`
 (the debate "Is ZachXBT's upcoming Feb 26 investigation about
 Pump.fun?").
@@ -55,61 +136,97 @@ State after record 2: `get_record_count() = 2`,
 `get_supported_count() = 1`, `get_refuted_count() = 1`,
 `get_last_verdict() = 2` (REFUTED), `is_supported() = false`.
 
-## The contract — `argue_jury.py`
+## The contract — `argue_jury_v2.py` (v2), `argue_jury.py` (v1)
 
 GenLayer v0.4.0 API (`gl.contract.Contract`, `gl.nondet.web.render`,
-`gl.nondet.exec_prompt`, `gl.eq_principle.strict_eq`). Storage holds only
-`gl.bigint` scalars (verdict codes + counters); claim text and evidence
-URLs travel as transaction calldata, so they stay visible on the explorer.
+`gl.nondet.exec_prompt`, `gl.eq_principle.strict_eq`,
+`from genlayer.storage import TreeMap`). Storage holds `gl.bigint`
+scalars + one TreeMap; claim text, evidence URLs and grounds travel as
+transaction calldata, so they stay visible on the explorer.
 
 - `__init__()` — judges the default record (the "Yes" side won) at deploy.
 - `adjudicate(claim: str, evidence_url: str)` — judges any new claim about
-  a debate's outcome.
+  a debate's outcome; stores `"verdict,0,verdict"` in the trail.
+- `appeal(record_id: str, claim: str, evidence_url: str, grounds: str)` —
+  appeals jury rules UPHOLD / OVERTURN_SUPPORTED / OVERTURN_REFUTED
+  (strict_eq on the appeal word); overturn flips only the final
+  verdict; raises `gl.vm.UserError` for an unknown record id.
 - `get_last_verdict() -> int` — 0 PENDING, 1 SUPPORTED, 2 REFUTED,
-  3 INCONCLUSIVE.
+  3 INCONCLUSIVE. In v2 it is the final verdict of the most recently
+  judged/appealed record.
 - `get_record_count()`, `get_supported_count()`, `get_refuted_count()`,
-  `is_supported() -> bool`.
+  `is_supported() -> bool` — supported/refuted count ORIGINAL
+  adjudication verdicts (v1 semantics).
+- `get_record(record_id: str) -> str` — `"verdict,appeals,final"`
+  ("" for an unknown id).
+- `get_final_verdict(record_id: str) -> int`,
+  `get_appeal_count(record_id: str) -> int` (0 for an unknown id),
+  `get_overturned_count() -> int` — records whose final verdict
+  currently differs from their original verdict.
 
 Design notes: the jury prompt forces exactly one verdict word; the
 evidence page is rendered with an 8-second wait after load (see
 Limitations) and truncated to 15,000 chars to keep the prompt small; a
 verdict the jury cannot parse defaults to INCONCLUSIVE (3), never to a
-false positive. Consensus is `strict_eq` on the verdict code.
+false positive; an appeal the jury cannot parse defaults to UPHOLD,
+never to a false overturn. Consensus is `strict_eq` on the verdict
+code (adjudication) and on the appeal word code (appeal).
 
 ## Reproduce it — `cli.mjs`
 
 ```bash
 npm install
 node cli.mjs verdict                                   # read live state (no key)
+node cli.mjs record                                    # record trail (no key)
+node cli.mjs record 3                                  # one record: original / appeals / final
 node cli.mjs adjudicate "Your claim here" "https://evidence-url" --key /path/to/key
-node cli.mjs demo --key /path/to/key                   # re-runs the false-claim demo (record 2)
+node cli.mjs appeal 2 "Your claim here" "https://evidence-url" "Your grounds here" --key /path/to/key
+node cli.mjs demo --key /path/to/key                   # re-runs the false-claim demo (record 2 of v1)
 ```
 
-`--contract <address>` points the CLI at your own deployment instead of
-the W1 contract above. Deploys are gasless on Studionet (the fee is
-covered by the Studio fee policy — see `deploy-jury.mjs`).
+`--contract <address>` points the CLI at your own deployment (or the v1
+contract above — appeal views report as unavailable there) instead of
+the v2 contract. Deploys are gasless on Studionet (the fee is
+covered by the Studio fee policy — see `deploy-appeals.mjs`). Every
+write saves its receipt JSON next to the CLI
+(`<function>-<tx-prefix>.receipt.json`).
 
 ## Demo video
 
-`argue-jury-demo.mp4` — shows the problem, the three-step flow, both live
-verdicts with their transaction hashes, and the reproduce commands. All
-three logos appear on the title and closing cards: Internet Court,
-GenLayer, argue.fun (official logos from internetcourt.org and
-genlayer.com). The video was composed from the real on-chain results
-above (frames rendered by `render_frames.py`, assembled with ffmpeg).
+`argue-jury-v2-demo.mp4` — shows the problem (v1 verdicts are final),
+the appeal flow, both live appeal outcomes (UPHOLD on record 2,
+OVERTURN on record 3) with their transaction hashes, and the reproduce
+commands. All three logos appear on the title and closing cards:
+Internet Court, GenLayer, argue.fun (official logos). The video was
+composed from the real on-chain results above (frames rendered by
+`render_frames_v2.py`, assembled with ffmpeg). All numbers in the video
+are real on-chain results.
+
+## Dashboard
+
+`index.html` + `app.js` — static read-only dashboard (no build step,
+no keys). Open `index.html` in a browser (or serve the folder); it
+loads live v2 state via genlayer-js from the CDN. `?contract=0x…`
+points it at another deployment; the "Load v1 contract" button shows
+live v1 state (appeal columns report as unavailable).
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `argue_jury.py` | The Intelligent Contract (v3, the live deployment) |
-| `cli.mjs` | Reproducible CLI (verdict / adjudicate / demo) |
-| `deploy-jury.mjs` | Deploy script (genlayer-js, Studionet) |
-| `call-jury.mjs`, `adjudicate-jury.mjs` | Low-level deploy/verify helpers |
-| `argue-jury-demo.mp4` | Demo video |
-| `render_frames.py` | Video frame renderer (PIL) |
-| `argue-jury-v3.receipt.json`, `argue-jury-v3-adjudicate2.receipt.json` | Full deploy/call receipts |
-| `package.json` | `genlayer-js` + `viem` |
+| `argue_jury_v2.py` | The Intelligent Contract v2 "AppealsCourt" (the live v2 deployment) |
+| `argue_jury.py` | The Intelligent Contract v1 (frozen, accepted reference) |
+| `cli.mjs` | Reproducible CLI (verdict / record / adjudicate / appeal / demo) |
+| `deploy-appeals.mjs` | Deploy script for v2 (genlayer-js, Studionet) |
+| `deploy-jury.mjs` | Deploy script for v1 (kept for reference) |
+| `call-jury.mjs`, `adjudicate-jury.mjs` | Low-level deploy/verify helpers (v1) |
+| `index.html`, `app.js` | Public read-only dashboard (v2) |
+| `argue-jury-v2-demo.mp4` | Demo video (v2) |
+| `render_frames_v2.py`, `encode_video_v2.py` | Video frame renderer + ffmpeg encoder (v2) |
+| `render_frames.py`, `argue-jury-demo.mp4` | Video renderer + demo video (v1) |
+| `DESIGN-v2.md` | v2 design, delta vs v1, deploy notes |
+| `v2-appeals.receipt.json` | Full v2 deploy receipt |
+| `package.json` | `genlayer-js` + `viem` (v2.0.0) |
 
 ## Limitations (honest)
 
@@ -117,7 +234,7 @@ above (frames rendered by `render_frames.py`, assembled with ffmpeg).
   facts.** argue.fun verdicts reward argument quality, not factual
   truth. This contract judges whether the debate's public record says a
   given side won — it does not re-litigate what actually happened in the
-  real world. This distinction is not theoretical: v1 and v2 of this
+  real world. This distinction is not theoretical: v1 and v2 of the v1
   contract asked factual claims ("the investigation was about Axiom, not
   Pump.fun") and both returned INCONCLUSIVE, because the debate's
   official winning side was "Yes, it's about Pump.fun" while the
@@ -128,11 +245,17 @@ above (frames rendered by `render_frames.py`, assembled with ffmpeg).
   for which winning *is* the fact.
 - **The jury trusts the cited evidence page.** A page that itself states
   a falsehood can mislead the verdict. It judges *support by the cited
-  evidence*, not ground truth.
+  evidence*, not ground truth. An appeal cannot fix a lying page —
+  only a wrong reading of an honest page, or a wrong page cited.
+- **The appeals jury is one one-word judge, not a panel.** It
+  diversifies the QUESTION (was the first verdict right?), not the
+  juror count. A second appeal judges the CURRENT final verdict, so
+  appeals chain coherently — but a determined appellant can keep
+  appealing, and each appeal costs a full adjudication.
 - **One-word consensus is strict.** If validators disagree on the verdict
-  word, the transaction reverts (via `strict_eq`) and must be retried —
-  the same boundary-revert trade-off as any consensus-on-AI-output
-  design.
+  word (or the appeal word), the transaction reverts (via `strict_eq`)
+  and must be retried — the same boundary-revert trade-off as any
+  consensus-on-AI-output design.
 - **The evidence page is a JS-rendered SPA.** The debate page is a
   Next.js app, so the contract waits 8 seconds after load before reading
   the page and reads only the first 15,000 characters. Without the wait
