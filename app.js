@@ -13,8 +13,10 @@
 import { createClient, chains } from "https://cdn.jsdelivr.net/npm/genlayer-js@2.1.0/+esm";
 
 export const V1_CONTRACT = "0x4bf0c9dD7627F7BF3bb5A9D0feB513aDF20D3D7D";
-// v2 AppealsCourt contract (deployed 30 Nov 2026)
-export const V2_CONTRACT = "0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a";
+// v2 AppealsCourt contract — STEWARD FIX deployment (Dec 4 2026).
+// Original v2 deployment (30 Nov 2026): 0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a
+// (still live; use ?contract=0xBD6c… to view it).
+export const V2_CONTRACT = "0xB9d09910d07755fcD8e235d9684cca383D74EbA8";
 export const VERDICTS = ["PENDING", "SUPPORTED", "REFUTED", "INCONCLUSIVE"];
 export const EXPLORER = "https://explorer-studio.genlayer.com/address/";
 

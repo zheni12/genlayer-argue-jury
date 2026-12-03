@@ -10,6 +10,12 @@
 // get_record_count, get_supported_count, get_refuted_count, is_supported)
 // still work.
 //
+// Steward fix (Dec 4 2026): each record also BINDS its claim + evidence
+// URL (record_claims / record_evidence TreeMaps); appeal() rejects a
+// different claim/page before the jury is called, with no state change.
+// `record` shows the binding; `appeal` must repeat it exactly.
+// Test: node test-appeal-binding.mjs --contract <address> --key <path>
+//
 // Setup: npm install   (installs genlayer-js + viem)
 // Key:   set ARGUE_JURY_KEY to a file holding your deployer private key,
 //        or pass --key <path>. The key is never printed.
@@ -29,8 +35,14 @@ import { createClient, createAccount, chains } from "genlayer-js";
 import { TransactionStatus } from "genlayer-js/types";
 import { readFileSync, writeFileSync } from "fs";
 
-// v2 AppealsCourt contract (deployed 30 Nov 2026)
-const DEFAULT_CONTRACT = "0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a";
+// v2 AppealsCourt contract — STEWARD FIX deployment (Dec 4 2026).
+// The original v2 deployment (30 Nov 2026, 0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a)
+// is still live and readable via --contract. The fixed deployment binds
+// each verdict to its original claim + evidence URL (appeal verifies the
+// binding; a different claim/page is rejected with no state change).
+// See README.md "Steward fix (Dec 4 2026)" + test-appeal-binding.mjs.
+const DEFAULT_CONTRACT = "0xB9d09910d07755fcD8e235d9684cca383D74EbA8";
+const V2_ORIGINAL_CONTRACT = "0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a";
 const V1_CONTRACT = "0x4bf0c9dD7627F7BF3bb5A9D0feB513aDF20D3D7D";
 const VERDICTS = ["PENDING", "SUPPORTED", "REFUTED", "INCONCLUSIVE"];
 const APPEALS = ["?", "UPHOLD", "OVERTURN_SUPPORTED", "OVERTURN_REFUTED"];
@@ -101,6 +113,14 @@ async function record(contract, id) {
   const final = await tryRead(client, contract, "get_final_verdict", [rid]);
   const appeals = await tryRead(client, contract, "get_appeal_count", [rid]);
   console.log(`record #${rid}: original ${rec.verdict} (${VERDICTS[rec.verdict]}) | appeals: ${appeals === null ? rec.appeals : Number(appeals)} | final: ${final === null ? rec.final : Number(final)} (${VERDICTS[final === null ? rec.final : Number(final)]})`);
+  const boundClaim = await tryRead(client, contract, "get_record_claim", [rid]);
+  const boundEvidence = await tryRead(client, contract, "get_record_evidence", [rid]);
+  if (boundClaim === null || boundEvidence === null) {
+    console.log("  bound claim/evidence: (not available on this contract — pre-fix deployment stores no binding)");
+  } else {
+    console.log(`  bound claim: ${boundClaim}`);
+    console.log(`  bound evidence: ${boundEvidence}`);
+  }
   if (rec.final !== rec.verdict) console.log(`  -> OVERTURNED (original ${VERDICTS[rec.verdict]} -> final ${VERDICTS[rec.final]})`);
   // Print the last 5 records too, newest first.
   const from = Math.max(1, n - 4);

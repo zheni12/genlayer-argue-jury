@@ -82,6 +82,50 @@ Full design, delta table and deploy notes: `DESIGN-v2.md`.
 | Studio | https://studio.genlayer.com/?import-contract=0xBD6c71B9A9304Ad685D484509618B1Be6cACd55a |
 | Deployer (W1 "pulu") | `0x0F3BFB89038900ad0d94EAa5085664A5D0cB90fA` |
 
+### Steward fix (Dec 4 2026) — verdict binding (submission 303ff828 ACTION NEEDED)
+
+Steward Joaquin (reviewed Dec 4 2026): "Please bind each stored verdict
+to its original claim and evidence source, and make appeal verify that
+binding before changing the final verdict. Provide a pinned commit or
+comparison and a test showing that an appeal using a different claim or
+page cannot alter the record." Deadline: respond by Dec 18, 2026.
+
+- **The gap:** the Nov 30 contract stored only `"verdict,appeals,final"`
+  per record — no claim, no evidence URL — so `appeal()` accepted any
+  claim/page and the jury re-judged that. Record #3 proved it:
+  adjudicated on the wrong page (REFUTED), overturned on appeal with
+  the right page.
+- **The fix (this commit):** two new TreeMaps, `record_claims` /
+  `record_evidence`, written at adjudication time (including the
+  constructor's record #1). `appeal()` verifies the appeal repeats the
+  stored claim + evidence URL exactly BEFORE calling the jury and raises
+  `UserError` otherwise — the tx reverts, final verdict and
+  `overturned_count` untouched. New views `get_record_claim(id)` /
+  `get_record_evidence(id)`. Nothing else changed.
+- **Fixed deployment (Studionet):**
+  `0xB9d09910d07755fcD8e235d9684cca383D74EbA8` — deploy tx
+  `0xe1ad4a9aaade712d0167c973c1583e0d6aa9fbcecff6a1630777c3b9ba52c5ee`
+  (SUCCESS, ~32s), receipt `v2-appeals-binding-fix.receipt.json`.
+  Explorer:
+  https://explorer-studio.genlayer.com/address/0xB9d09910d07755fcD8e235d9684cca383D74EbA8
+- **Test** (`test-appeal-binding.mjs`, full output
+  `test-appeal-binding-2026-12-04.log`): **ALL CHECKS PASSED** on the
+  fixed deployment — (1) binding stored for record #1 + fresh record #2
+  (SUPPORTED); (2) appeal with a DIFFERENT claim REJECTED (tx
+  `0x8838e310d686e596f44823a3e12b86d04194c7d6c65ef2dce1523722655770e7`,
+  GenVM ERROR), record unchanged (`1,0,1`, final SUPPORTED, appeals 0,
+  overturned 0); (3) appeal with a DIFFERENT page REJECTED (tx
+  `0xcbc8006b43886c698935b00ef8b56be0dc20643dcabc9a4907f8fe93dc5282c9`,
+  GenVM ERROR), record unchanged; (4) appeal with the SAME claim + page
+  SUCCEEDED (tx
+  `0xb5e8eeb9ea9ba5766d394e394adecee7e3a9bf95e47d880a6f1b0f6d1269a0f1`),
+  appeals 0 → 1. Adjudicate #2 tx
+  `0x6b668a583176d4e918b5a0f0f8eff3d741c48bf929940aa3c93972b55e77b6f4`.
+- The Nov 30 contract + its records stay live as the submitted history;
+  the resubmit points at this fixed deployment. The Nov 30 demo video
+  documents the original milestone demo; the fix evidence is this commit
+  + the test above.
+
 ### Verified live verdicts (v2)
 
 Debate baru (bukan ZachXBT): "DAOs should protect a proposal
@@ -182,6 +226,7 @@ node cli.mjs record 3                                  # one record: original / 
 node cli.mjs adjudicate "Your claim here" "https://evidence-url" --key /path/to/key
 node cli.mjs appeal 2 "Your claim here" "https://evidence-url" "Your grounds here" --key /path/to/key
 node cli.mjs demo --key /path/to/key                   # re-runs the false-claim demo (record 2 of v1)
+node test-appeal-binding.mjs --contract <address> --key /path/to/key  # steward-fix binding test (positive + 2 negative appeals)
 ```
 
 `--contract <address>` points the CLI at your own deployment (or the v1
@@ -216,6 +261,9 @@ live v1 state (appeal columns report as unavailable).
 |---|---|
 | `argue_jury_v2.py` | The Intelligent Contract v2 "AppealsCourt" (the live v2 deployment) |
 | `argue_jury.py` | The Intelligent Contract v1 (frozen, accepted reference) |
+| `test-appeal-binding.mjs` | Binding test (steward fix, Dec 4 2026): stored binding + positive appeal + 2 negative appeals, live on Studionet |
+| `test-appeal-binding-2026-12-04.log` | Full test output (ALL CHECKS PASSED) |
+| `v2-appeals-binding-fix.receipt.json` | Deploy receipt for the fixed contract (0xB9d09910d07755fcD8e235d9684cca383D74EbA8) |
 | `cli.mjs` | Reproducible CLI (verdict / record / adjudicate / appeal / demo) |
 | `deploy-appeals.mjs` | Deploy script for v2 (genlayer-js, Studionet) |
 | `deploy-jury.mjs` | Deploy script for v1 (kept for reference) |

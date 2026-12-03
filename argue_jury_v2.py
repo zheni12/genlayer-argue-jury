@@ -22,7 +22,10 @@ from genlayer.storage import TreeMap
 #      then rules UPHOLD or OVERTURN. An overturn flips the FINAL
 #      verdict (SUPPORTED<->REFUTED); the ORIGINAL verdict is never
 #      rewritten, so the audit trail shows both what was first decided
-#      and what finally stands.
+#      and what finally stands. appeal() first verifies the appeal
+#      repeats the record's ORIGINAL claim + evidence URL (binding,
+#      steward fix Dec 4 2026); a mismatch is rejected before the jury
+#      is called and changes nothing.
 #   3. NEW views: get_record(id), get_final_verdict(id),
 #      get_appeal_count(id), get_overturned_count().
 #   4. NEW interface: CLI appeal/record commands + a public read-only
@@ -60,12 +63,23 @@ from genlayer.storage import TreeMap
 # Appeal outcome codes (internal): 1 = UPHOLD, 2 = OVERTURN_SUPPORTED,
 # 3 = OVERTURN_REFUTED.
 #
-# Storage holds small integers + one TreeMap audit trail. Claim text,
-# evidence URLs and grounds travel as transaction calldata (visible on
-# the explorer). The claim/evidence are NOT stored on-chain, so an
-# appeal must repeat them as arguments — the caller supplies the same
-# claim + evidence URL the record was judged on (the CLI's appeal
-# command takes them explicitly).
+# Storage holds small integers + the records TreeMap audit trail.
+# STEWARD FIX (Dec 4 2026, submission 303ff828 ACTION NEEDED): every
+# record now BINDS its verdict to the claim + evidence URL it was
+# judged on (record_claims / record_evidence TreeMaps, written at
+# adjudication time, including the constructor's record #1). appeal()
+# verifies the appeal's claim + evidence URL match the stored binding
+# BEFORE calling the appeals jury; a mismatch raises UserError and
+# changes NOTHING (final verdict and overturned_count stay untouched).
+# The claim/evidence still travel as transaction calldata (visible on
+# the explorer); the binding is what stops an appeal from re-judging a
+# DIFFERENT claim or page and flipping a verdict on it. Before this
+# fix, an appeal could pass any claim/page: record #3 was adjudicated
+# on the wrong page (REFUTED) and overturned on appeal with the right
+# page — the appeal changed the evidence, not just the reading of it.
+# New views get_record_claim(id) / get_record_evidence(id) expose the
+# binding so callers (CLI, dashboard, steward) pass back exactly what
+# the record was judged on.
 #
 # Honest limits (same as v1, plus appeal-specific ones):
 # - The appeals jury is ONE one-word judge with strict_eq, exactly like
@@ -73,6 +87,11 @@ from genlayer.storage import TreeMap
 #   not the juror count.
 # - The jury trusts the cited evidence page (support by the cited
 #   evidence, not ground truth). An appeal cannot fix a lying page.
+# - BINDING (steward fix, Dec 4 2026): an appeal must repeat the
+#   record's original claim + evidence URL exactly; a different claim
+#   or page is rejected before the jury is called. This stops an
+#   appeal from flipping a verdict by changing the evidence — but it
+#   does NOT verify the page tells the truth (see the limit above).
 # - v1 is FROZEN (no upgrader was registered in its __init__), so v2 is
 #   a NEW deployment with a new address and counters starting at 0.
 #   State is NOT migrated; the milestone documents the v1 -> v2 delta.
@@ -182,6 +201,11 @@ class Contract(gl.contract.Contract):
     refuted_count: gl.bigint
     overturned_count: gl.bigint
     records: TreeMap[str, str]
+    # Binding (steward fix, Dec 4 2026): the claim + evidence URL each
+    # record was judged on, keyed by record id. appeal() must match
+    # these exactly or it is rejected with no state change.
+    record_claims: TreeMap[str, str]
+    record_evidence: TreeMap[str, str]
 
     def __init__(self):
         def judge_default():
@@ -192,6 +216,9 @@ class Contract(gl.contract.Contract):
         self.overturned_count = 0
         # Record 1: original verdict, 0 appeals, final == original.
         self.records["1"] = _format_record(verdict, 0, verdict)
+        # Bind record 1 to the claim + evidence it was judged on.
+        self.record_claims["1"] = DEFAULT_CLAIM
+        self.record_evidence["1"] = DEFAULT_EVIDENCE
         if verdict == 1:
             self.supported_count = 1
             self.refuted_count = 0
@@ -210,6 +237,10 @@ class Contract(gl.contract.Contract):
         self.last_verdict = verdict
         self.record_count += 1
         self.records[str(self.record_count)] = _format_record(verdict, 0, verdict)
+        # Bind this record to the claim + evidence it was judged on,
+        # so a later appeal must repeat exactly these (see appeal()).
+        self.record_claims[str(self.record_count)] = claim
+        self.record_evidence[str(self.record_count)] = evidence_url
         if verdict == 1:
             self.supported_count += 1
         elif verdict == 2:
@@ -221,6 +252,16 @@ class Contract(gl.contract.Contract):
         if parsed is None:
             raise gl.vm.UserError("record not found: " + record_id)
         original, appeals, final = parsed
+
+        # BINDING CHECK (steward fix, Dec 4 2026): the appeal must
+        # repeat the EXACT claim + evidence URL this record was judged
+        # on. Anything else is a different case, not an appeal of this
+        # verdict — reject BEFORE the jury is called, so a mismatched
+        # appeal can never flip the final verdict or touch
+        # overturned_count. Raising here reverts the whole tx: no state
+        # changes at all.
+        if claim != self.record_claims.get(record_id, "") or evidence_url != self.record_evidence.get(record_id, ""):
+            raise gl.vm.UserError("appeal claim/evidence does not match the record's original claim and evidence")
 
         def judge_this_appeal():
             return _judge_appeal(claim, evidence_url, final, grounds)
@@ -284,3 +325,17 @@ class Contract(gl.contract.Contract):
         if parsed is None:
             return 0
         return parsed[1]
+
+    @gl.public.view
+    def get_record_claim(self, record_id: str) -> str:
+        # The claim this record was judged on (binding, steward fix
+        # Dec 4 2026). "" for an unknown id. An appeal must repeat
+        # this exact claim or it is rejected.
+        return self.record_claims.get(record_id, "")
+
+    @gl.public.view
+    def get_record_evidence(self, record_id: str) -> str:
+        # The evidence URL this record was judged on (binding, steward
+        # fix Dec 4 2026). "" for an unknown id. An appeal must repeat
+        # this exact URL or it is rejected.
+        return self.record_evidence.get(record_id, "")

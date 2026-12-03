@@ -1,0 +1,37 @@
+contract: 0xB9d09910d07755fcD8e235d9684cca383D74EbA8
+caller: 0x0F3BFB89038900ad0d94EAa5085664A5D0cB90fA
+
+--- (1) binding stored for constructor record #1 ---
+PASS — record #1 claim bound — stored="On argue.fun, the debate 'Is ZachXBT's upcoming Feb 26 inves"...
+PASS — record #1 evidence bound — stored=https://www.argue.fun/debate/0x334d1f649815038a103d8b4db948d10ce22c38dc
+
+--- adjudicate fresh record (TRUE claim + ZachXBT page) ---
+record_count before: 1
+waitForTransactionReceipt({ status }) is deprecated; use waitUntil: 'decided' or waitUntil: 'finalized' instead.
+adjudicate tx: 0x6b668a583176d4e918b5a0f0f8eff3d741c48bf929940aa3c93972b55e77b6f4 exec=SUCCESS
+PASS — adjudicate succeeded
+PASS — record_count +1 — now 2
+record #2 final verdict: 1 (SUPPORTED)
+PASS — record #2 claim bound
+PASS — record #2 evidence bound
+
+--- (2) NEGATIVE: appeal #2 with a DIFFERENT claim ---
+before: record=1,0,1 final=1 (SUPPORTED) appeals=0 overturned=0
+appeal tx: 0x8838e310d686e596f44823a3e12b86d04194c7d6c65ef2dce1523722655770e7 exec=ERROR
+PASS — different-claim appeal REJECTED — exec=ERROR
+after:  record=1,0,1 final=1 (SUPPORTED) appeals=0 overturned=0
+PASS — record unchanged after different-claim appeal
+
+--- (3) NEGATIVE: appeal #2 with a DIFFERENT page ---
+appeal tx: 0xcbc8006b43886c698935b00ef8b56be0dc20643dcabc9a4907f8fe93dc5282c9 exec=ERROR
+PASS — different-page appeal REJECTED — exec=ERROR
+after:  record=1,0,1 final=1 (SUPPORTED) appeals=0 overturned=0
+PASS — record unchanged after different-page appeal
+
+--- (4) POSITIVE: appeal #2 with SAME claim + SAME page ---
+appeal tx: 0xb5e8eeb9ea9ba5766d394e394adecee7e3a9bf95e47d880a6f1b0f6d1269a0f1 exec=SUCCESS
+PASS — same claim+page appeal SUCCEEDED — exec=SUCCESS
+after:  record=1,1,1 final=1 (SUPPORTED) appeals=1 overturned=0
+PASS — appeals count +1 after positive appeal — appeals 0 -> 1
+
+=== RESULT: ALL CHECKS PASSED ===

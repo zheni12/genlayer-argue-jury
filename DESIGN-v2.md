@@ -53,10 +53,21 @@ Milestone (type 47) on ArgueJury W1, submission `b507e45f`
   verdict currently differs from their original verdict (maintained
   incrementally, so a second appeal that restores the original verdict
   decrements it again).
-- The claim + evidence URL are NOT stored on-chain, so an appeal
-  repeats them as calldata arguments (same as adjudicate) — the
-  appellant may also supply CORRECTED evidence, which is how a verdict
-  built on the wrong page gets fixed (demonstrated live, record #3).
+- **Binding (steward fix, Dec 4 2026 — supersedes the paragraph below
+  in the original v2 design):** every record now BINDS its verdict to
+  the claim + evidence URL it was judged on (`record_claims` /
+  `record_evidence` TreeMaps, written at adjudication). `appeal()`
+  verifies the appeal repeats the stored claim + evidence URL exactly
+  BEFORE calling the jury; a mismatch raises `UserError` and changes
+  nothing (final verdict + `overturned_count` untouched). The original
+  v2 design let an appeal supply CORRECTED evidence — a verdict built
+  on the wrong page could be fixed that way (demonstrated live,
+  record #3) — but that also let ANY appeal re-judge a different claim
+  or page and flip a verdict on it, which steward Joaquin flagged
+  (submission 303ff828, ACTION NEEDED, Dec 4 2026). A wrong page cited
+  at adjudication is now a wrong verdict that stands; the fix is a NEW
+  adjudication with the right page, not an appeal. See "Steward review
+  fix (Dec 4 2026)" below.
 - A second appeal judges the CURRENT final verdict, not the original —
   so appeals chain coherently: UPHOLD on an already-overturned record
   leaves its final verdict alone.
@@ -68,6 +79,9 @@ Milestone (type 47) on ArgueJury W1, submission `b507e45f`
   (0 PENDING for an unknown id).
 - `get_appeal_count(id) -> int` (0 for an unknown id).
 - `get_overturned_count() -> int`.
+- `get_record_claim(id) -> str` / `get_record_evidence(id) -> str` —
+  the claim + evidence URL the record was judged on (binding, steward
+  fix Dec 4 2026; "" for an unknown id).
 - v1 views unchanged: `get_last_verdict` (now the final verdict of the
   most recently judged/appealed record), `get_record_count`,
   `get_supported_count`, `get_refuted_count`, `is_supported`.
@@ -108,6 +122,40 @@ first verdict and the appellant's grounds. A panel reduces single-call
 variance; an appeal corrects a verdict after new scrutiny (including
 corrected evidence). Different mechanism, different failure fixed.
 
+## Steward review fix (Dec 4 2026) — verdict binding
+
+Submission 303ff828 came back ACTION NEEDED (steward Joaquin, reviewed
+Dec 4 2026; respond by Dec 18, 2026 or auto-rejected): "Please bind
+each stored verdict to its original claim and evidence source, and make
+appeal verify that binding before changing the final verdict. Provide a
+pinned commit or comparison and a test showing that an appeal using a
+different claim or page cannot alter the record."
+
+- **Gap:** records stored only `"verdict,appeals,final"`; `appeal()`
+  took claim/evidence as fresh arguments and never compared them to
+  the original adjudication. The submission's own demo exhibited it:
+  record #3 adjudicated on the wrong page (REFUTED), overturned on
+  appeal with the right page (OVERTURN_SUPPORTED, overturned_count 1).
+- **Fix:** `record_claims` / `record_evidence` TreeMaps (written at
+  adjudication, incl. constructor record #1); `appeal()` checks exact
+  equality BEFORE the jury call and raises `UserError` on mismatch —
+  tx reverts, no state change. New views `get_record_claim(id)` /
+  `get_record_evidence(id)`. Nothing else changed.
+- **Fixed deployment (Studionet):**
+  `0xB9d09910d07755fcD8e235d9684cca383D74EbA8`, deploy tx
+  `0xe1ad4a9aaade712d0167c973c1583e0d6aa9fbcecff6a1630777c3b9ba52c5ee`
+  (SUCCESS, ~32s). Receipt: `v2-appeals-binding-fix.receipt.json`.
+- **Test:** `test-appeal-binding.mjs` (+ log
+  `test-appeal-binding-2026-12-04.log`) — ALL CHECKS PASSED live:
+  binding stored for records #1/#2; different-claim appeal REJECTED
+  (tx `0x8838e310…5770e7`, GenVM ERROR), record unchanged; different-page
+  appeal REJECTED (tx `0xcbc8006b…5282c9`, GenVM ERROR), record
+  unchanged; same claim+page appeal SUCCEEDED (tx `0xb5e8eeb9…269a0f1`),
+  appeals 0 → 1. The pinned commit for the resubmit is the HEAD of
+  `appeals-v2` after this push (compare
+  `cd73f12...<new-head>`); the Nov 30 contract stays live as submitted
+  history.
+
 ## What v2 does NOT claim (honest limits)
 
 - The appeals jury is ONE one-word judge with strict_eq, exactly like
@@ -115,7 +163,11 @@ corrected evidence). Different mechanism, different failure fixed.
   not the juror count.
 - The jury still trusts the cited evidence page (support by the cited
   evidence, not ground truth). An appeal cannot fix a lying page —
-  only a wrong reading of an honest page, or a wrong page cited.
+  only a wrong reading of an honest page. (Changed Dec 4 2026: an
+  appeal can NO LONGER fix a wrong page cited — the binding rejects a
+  different page before the jury is called. A wrong page at
+  adjudication is a wrong verdict that stands; re-adjudicate with the
+  right page instead.)
 - An appeal costs a full second adjudication (page render + LLM call
   per node); measured wall-time live: adjudicate 58–61s, appeal
   34–35s (deploy 53,5s).
@@ -126,6 +178,9 @@ corrected evidence). Different mechanism, different failure fixed.
 
 - `argue_jury_v2.py` — v2 contract (this milestone)
 - `argue_jury.py` — v1 contract, kept unchanged (frozen reference)
+- `test-appeal-binding.mjs` — binding test (steward fix, Dec 4 2026)
+- `test-appeal-binding-2026-12-04.log` — full test output (ALL CHECKS PASSED)
+- `v2-appeals-binding-fix.receipt.json` — deploy receipt, fixed contract
 - `deploy-appeals.mjs` — deploy script for the v2 contract
 - `cli.mjs` — extended CLI (verdict / record / adjudicate / appeal / demo)
 - `index.html`, `app.js` — dashboard frontend
@@ -170,3 +225,7 @@ corrected evidence). Different mechanism, different failure fixed.
 7. Write submission packet
    (~/workspace/genlayer/submission-packet-w1-milestone-arguejury.md)
    + report to parent (submit via portal = parent/browser step).
+8. Steward review fix (Dec 4 2026) — binding (see "Steward review fix"
+   above): fix contract + deploy fixed contract + binding test (ALL
+   CHECKS PASSED) + push to `appeals-v2` (this commit). Resubmit via
+   portal = parent/browser step, before Dec 18, 2026.
