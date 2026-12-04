@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArgueJury v2 — AppealsCourt Dashboard</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 880px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+  h1 { margin-bottom: 0; } h2 { margin-top: 2rem; border-top: 1px solid #ddd; padding-top: 1rem; }
+  .muted { color: #666; } .small { font-size: 0.9em; }
+  code { background: #f2f2f2; padding: 0.1em 0.35em; border-radius: 4px; }
+  pre { background: #f2f2f2; padding: 1em; border-radius: 6px; overflow-x: auto; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 1rem 1.2rem; margin: 1rem 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; }
+  .stat { border: 1px solid #ddd; border-radius: 8px; padding: 0.75rem; }
+  .stat b { display: block; font-size: 1.5em; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: 1px solid #ddd; padding: 0.4em 0.5em; text-align: left; }
+  input[type=text] { width: min(430px, 100%); padding: 0.45em; font-family: monospace; }
+  button { padding: 0.45em 0.9em; cursor: pointer; }
+  #status { font-style: italic; }
+</style>
+</head>
+<body>
+<h1>ArgueJury v2 — AppealsCourt</h1>
+<p class="muted">An Internet Court jury for argue.fun debate outcomes, judged on GenLayer
+(Studionet, chain 61999). v2 stores every verdict on-chain and adds a
+two-stage appeal layer: anyone can appeal a record, an appeals jury
+re-reads the debate page + the verdict under appeal + the grounds, and
+rules UPHOLD or OVERTURN. An overturn flips the FINAL verdict; the
+ORIGINAL verdict is never rewritten.</p>
+
+<section class="card">
+  <h2 style="border:0;padding:0;margin-top:0">Contract</h2>
+  <p>
+    <input type="text" id="contract-input" spellcheck="false" aria-label="Contract address">
+    <button id="load-btn">Load</button>
+    <button id="refresh-btn">Refresh</button>
+    <button id="load-v1-btn">Load v1 contract</button>
+  </p>
+  <p class="small">Loaded contract: <code id="contract-address">—</code>
+    (<a id="contract-link" href="https://explorer-studio.genlayer.com/" target="_blank" rel="noopener">explorer</a>)</p>
+  <p id="status" class="small muted">Loading…</p>
+  <p class="small muted">Tip: the address can also be set with <code>?contract=0x…</code> in the URL.
+    The default is the v2 AppealsCourt contract.</p>
+</section>
+
+<section class="card">
+  <h2 style="border:0;padding:0;margin-top:0">Latest verdict</h2>
+  <p>Last verdict: <b id="last-verdict">—</b> &nbsp;·&nbsp; is_supported: <b id="is-supported">—</b></p>
+  <p class="small muted" id="appeals-note"></p>
+  <p class="small">Verdict codes: 0 PENDING · 1 SUPPORTED · 2 REFUTED · 3 INCONCLUSIVE.
+    <code>get_last_verdict</code> is the final verdict of the most recently
+    judged/appealed record. Supported/refuted count ORIGINAL adjudication
+    verdicts; appeal outcomes live in the record trail below.</p>
+</section>
+
+<section>
+  <h2>Counters</h2>
+  <div class="grid">
+    <div class="stat"><span class="muted">Records judged</span><b id="record-count">—</b></div>
+    <div class="stat"><span class="muted">Supported</span><b id="supported-count">—</b></div>
+    <div class="stat"><span class="muted">Refuted</span><b id="refuted-count">—</b></div>
+    <div class="stat"><span class="muted">Overturned</span><b id="overturned-count">—</b></div>
+  </div>
+</section>
+
+<section>
+  <h2>Record history</h2>
+  <p class="small muted">On-chain audit trail (<code>get_record</code> 1..record_count, newest first, max 50 rows).
+    Format per record: <code>"verdict,appeals,final"</code> — original verdict, appeal count, final verdict.
+    v1 has no per-record trail — its rows are unavailable, not empty.</p>
+  <table>
+    <thead><tr><th>#</th><th>Original</th><th>Appeals</th><th>Final</th><th>Status</th></tr></thead>
+    <tbody id="history-body"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Try it</h2>
+  <p><b>This dashboard is read-only.</b> There is no private-key input anywhere
+    here, and the page can never sign a transaction. Writing — judging a new
+    record, or appealing one — is done from the CLI:</p>
+  <pre>npm install
+node cli.mjs record                              # verdict + appeal trail
+node cli.mjs adjudicate "Your claim here" "https://evidence-url" --key /path/to/key
+node cli.mjs appeal 2 "Your claim here" "https://evidence-url" "Your grounds here" --key /path/to/key</pre>
+  <p class="small">The CLI needs a key file (<code>--key</code> or <code>ARGUE_JURY_KEY</code>);
+    the key is never printed. Writes are gasless on Studionet (Studio fee policy).</p>
+  <p class="small">Repository: <a href="https://github.com/zheni12/genlayer-argue-jury" target="_blank" rel="noopener">github.com/zheni12/genlayer-argue-jury</a>
+    (main = v1; the v2 files in this folder go to the <code>appeals-v2</code> branch + PR when the coordinator pushes them).
+    Contract source: <code>argue_jury_v2.py</code> in this folder.</p>
+</section>
+
+<section>
+  <h2>About v2 vs v1</h2>
+  <p class="small">v1 (type 41, submission <code>b507e45f</code>, ACCEPTED) judged every claim
+    once with ONE LLM call + <code>strict_eq</code> and kept counters only: a verdict
+    was final the moment it landed, with no way to challenge it. v2 stores every
+    record on-chain (<code>get_record</code>) and adds <code>appeal</code>: an appeals jury
+    re-reads the debate page, the original claim, the verdict under appeal and the
+    appellant's grounds, then rules UPHOLD or OVERTURN (SUPPORTED/REFUTED). An overturn
+    flips only the FINAL verdict — the original is never rewritten. Honest limit: the
+    appeals jury is one one-word judge with <code>strict_eq</code>, like v1 — it diversifies
+    the QUESTION, not the juror count — and it still trusts the cited evidence page.</p>
+  <p class="small muted">See <code>README.md</code> for the full v1 history, the v2 design, and the deployment table.</p>
+</section>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
